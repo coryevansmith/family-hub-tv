@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Cobalt Studio TV banner background -->
+    <path
+        android:fillColor="#1638B8"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle accent glow ring -->
+    <path
+        android:fillColor="#2548CC"
+        android:pathData="M160,90m-68,0a68,68 0,1 1,136 0a68,68 0,1 1,-136 0" />
+    <!-- Simple home glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M160,54L120,86v40h28v-24h24v24h28V86z" />
+    <!-- Lime indicator dot -->
+    <path
+        android:fillColor="#DCE842"
+        android:pathData="M214,62m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+</vector>
