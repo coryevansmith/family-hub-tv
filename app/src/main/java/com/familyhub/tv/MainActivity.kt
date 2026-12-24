@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -34,14 +36,21 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private val autoRetryRunnable = Runnable {
+        if (errorOverlay.visibility == View.VISIBLE) {
+            hideErrorOverlay()
+            webView.loadUrl(getKioskUrl())
+        }
+    }
+
     private var lastLoadedUrl: String = BuildConfig.DEFAULT_KIOSK_URL
     private var backLongPressHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Keep the TV display awake while showing the Family Hub dashboard.
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyKeepScreenOn(isKeepScreenOnEnabled())
         setContentView(R.layout.activity_main)
         hideSystemBars()
 
@@ -79,7 +88,7 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
             setSupportZoom(false)
             mediaPlaybackRequiresUserGesture = true
-            userAgentString = "$userAgentString FamilyHubTV/1.0"
+            userAgentString = "$userAgentString FamilyHubTV/1.1"
         }
 
         webView.isFocusable = true
@@ -94,11 +103,7 @@ class MainActivity : AppCompatActivity() {
                 val targetHost = targetUri.host ?: return false
                 val configuredHost = Uri.parse(getKioskUrl()).host
                 // Keep navigation inside the configured Family Hub host.
-                return if (targetHost == configuredHost) {
-                    false
-                } else {
-                    true
-                }
+                return targetHost != configuredHost
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -131,13 +136,40 @@ class MainActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun isKeepScreenOnEnabled(): Boolean {
+        return prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
+    }
+
+    private fun applyKeepScreenOn(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun scheduleAutoRetry() {
+        retryHandler.removeCallbacks(autoRetryRunnable)
+        retryHandler.postDelayed(autoRetryRunnable, AUTO_RETRY_DELAY_MS)
+    }
+
+    private fun cancelAutoRetry() {
+        retryHandler.removeCallbacks(autoRetryRunnable)
+    }
+
     private fun showErrorOverlay(reason: String) {
-        errorText.text = getString(R.string.error_loading, reason, getKioskUrl())
+        errorText.text = getString(
+            R.string.error_loading,
+            "$reason (retrying automatically in 15s)",
+            getKioskUrl(),
+        )
         errorOverlay.visibility = View.VISIBLE
         findViewById<Button>(R.id.btn_retry).requestFocus()
+        scheduleAutoRetry()
     }
 
     private fun hideErrorOverlay() {
+        cancelAutoRetry()
         errorOverlay.visibility = View.GONE
     }
 
@@ -156,9 +188,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettingsMenu() {
+        val keepAwake = isKeepScreenOnEnabled()
         val options = arrayOf(
             "Reload Dashboard",
             "Open Kiosk PIN Unlock",
+            "Keep Screen On: ${if (keepAwake) "ON" else "OFF"}",
             "Change Kiosk URL",
             "Clear Cache & Reload",
         )
@@ -166,14 +200,24 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Family Hub TV")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> webView.reload()
+                    0 -> {
+                        hideErrorOverlay()
+                        webView.reload()
+                    }
                     1 -> {
+                        hideErrorOverlay()
                         val base = Uri.parse(getKioskUrl())
                         val unlockUrl = "${base.scheme}://${base.authority}/kiosk/unlock"
                         webView.loadUrl(unlockUrl)
                     }
-                    2 -> showUrlDialog()
-                    3 -> {
+                    2 -> {
+                        val next = !keepAwake
+                        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, next).apply()
+                        applyKeepScreenOn(next)
+                    }
+                    3 -> showUrlDialog()
+                    4 -> {
+                        hideErrorOverlay()
                         webView.clearCache(true)
                         webView.loadUrl(getKioskUrl())
                     }
@@ -242,12 +286,21 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) hideSystemBars()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (errorOverlay.visibility == View.VISIBLE) {
+            scheduleAutoRetry()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        cancelAutoRetry()
         CookieManager.getInstance().flush()
     }
 
     override fun onDestroy() {
+        cancelAutoRetry()
         webView.destroy()
         super.onDestroy()
     }
@@ -255,5 +308,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS_NAME = "family_hub_tv_prefs"
         private const val KEY_KIOSK_URL = "kiosk_url"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val AUTO_RETRY_DELAY_MS = 15_000L
     }
 }
